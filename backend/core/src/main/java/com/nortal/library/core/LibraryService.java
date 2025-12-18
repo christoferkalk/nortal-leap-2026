@@ -40,18 +40,40 @@ public class LibraryService {
   }
 
   public ResultWithNext returnBook(String bookId, String memberId) {
-    Optional<Book> book = bookRepository.findById(bookId);
-    if (book.isEmpty()) {
+    Optional<Book> optionalBook = bookRepository.findById(bookId);
+    if (optionalBook.isEmpty()) {
       return ResultWithNext.failure();
     }
 
-    Book entity = book.get();
-    entity.setLoanedTo(null);
-    entity.setDueDate(null);
-    String nextMember =
-        entity.getReservationQueue().isEmpty() ? null : entity.getReservationQueue().get(0);
-    bookRepository.save(entity);
-    return ResultWithNext.success(nextMember);
+    Book book = optionalBook.get();
+
+    if (!memberId.equals(book.getLoanedTo())) {
+      return ResultWithNext.failure();
+    }
+
+    book.setLoanedTo(null);
+    book.setDueDate(null);
+
+    String nextMemberId = null;
+
+    List<String> queue = book.getReservationQueue();
+    while (!queue.isEmpty()) {
+      String candidate = queue.get(0);
+
+      if (memberRepository.existsById(candidate) && canMemberBorrow(candidate)) {
+        book.setLoanedTo(candidate);
+        book.setDueDate(LocalDate.now().plusDays(DEFAULT_LOAN_DAYS));
+        nextMemberId = candidate;
+        queue.remove(0);
+        break;
+      } else {
+        queue.remove(0);
+      }
+    }
+
+    bookRepository.save(book);
+
+    return ResultWithNext.success(nextMemberId);
   }
 
   public Result reserveBook(String bookId, String memberId) {
@@ -103,14 +125,12 @@ public class LibraryService {
   public List<Book> searchBooks(String titleContains, Boolean availableOnly, String loanedTo) {
     return bookRepository.findAll().stream()
         .filter(
-            b ->
-                titleContains == null
-                    || b.getTitle().toLowerCase().contains(titleContains.toLowerCase()))
+            b -> titleContains == null
+                || b.getTitle().toLowerCase().contains(titleContains.toLowerCase()))
         .filter(b -> loanedTo == null || loanedTo.equals(b.getLoanedTo()))
         .filter(
-            b ->
-                availableOnly == null
-                    || (availableOnly ? b.getLoanedTo() == null : b.getLoanedTo() != null))
+            b -> availableOnly == null
+                || (availableOnly ? b.getLoanedTo() == null : b.getLoanedTo() != null))
         .toList();
   }
 
@@ -133,10 +153,9 @@ public class LibraryService {
     if (entity.getLoanedTo() == null) {
       return Result.failure("NOT_LOANED");
     }
-    LocalDate baseDate =
-        entity.getDueDate() == null
-            ? LocalDate.now().plusDays(DEFAULT_LOAN_DAYS)
-            : entity.getDueDate();
+    LocalDate baseDate = entity.getDueDate() == null
+        ? LocalDate.now().plusDays(DEFAULT_LOAN_DAYS)
+        : entity.getDueDate();
     entity.setDueDate(baseDate.plusDays(days));
     bookRepository.save(entity);
     return Result.success();
@@ -257,7 +276,9 @@ public class LibraryService {
   }
 
   public record MemberSummary(
-      boolean ok, String reason, List<Book> loans, List<ReservationPosition> reservations) {}
+      boolean ok, String reason, List<Book> loans, List<ReservationPosition> reservations) {
+  }
 
-  public record ReservationPosition(String bookId, int position) {}
+  public record ReservationPosition(String bookId, int position) {
+  }
 }
