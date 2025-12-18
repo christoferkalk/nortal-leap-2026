@@ -95,17 +95,34 @@ public class LibraryService {
   }
 
   public Result reserveBook(String bookId, String memberId) {
-    Optional<Book> book = bookRepository.findById(bookId);
-    if (book.isEmpty()) {
+    Optional<Book> optionalBook = bookRepository.findById(bookId);
+    if (optionalBook.isEmpty()) {
       return Result.failure("BOOK_NOT_FOUND");
     }
+
     if (!memberRepository.existsById(memberId)) {
       return Result.failure("MEMBER_NOT_FOUND");
     }
 
-    Book entity = book.get();
-    entity.getReservationQueue().add(memberId);
-    bookRepository.save(entity);
+    Book book = optionalBook.get();
+    List<String> queue = book.getReservationQueue();
+
+    if (queue.contains(memberId)) {
+      return Result.failure("ALREADY_RESERVED");
+    }
+
+    if (book.getLoanedTo() == null) {
+      if (!canMemberBorrow(memberId)) {
+        return Result.failure("BORROW_LIMIT");
+      }
+      book.setLoanedTo(memberId);
+      book.setDueDate(LocalDate.now().plusDays(DEFAULT_LOAN_DAYS));
+      bookRepository.save(book);
+      return Result.success();
+    }
+
+    queue.add(memberId);
+    bookRepository.save(book);
     return Result.success();
   }
 
